@@ -1,5 +1,3 @@
-// lib/services/audio_handler.dart
-
 import 'package:audioplayers/audioplayers.dart';
 import 'package:audio_service/audio_service.dart';
 import 'dart:async';
@@ -10,6 +8,10 @@ class MusicAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler 
   StreamSubscription<Duration>? _positionSubscription;
   StreamSubscription<PlayerState>? _stateSubscription;
   StreamSubscription<Duration?>? _durationSubscription;
+
+  // Callbacks để thông báo cho UI
+  Function()? onNextCallback;
+  Function()? onPreviousCallback;
 
   MusicAudioHandler() {
     _init();
@@ -37,7 +39,8 @@ class MusicAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler 
               ],
               systemActions: const {
                 MediaAction.seek,
-                MediaAction.stop,
+                MediaAction.skipToPrevious,
+                MediaAction.skipToNext,
               },
             ),
           );
@@ -55,7 +58,8 @@ class MusicAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler 
               ],
               systemActions: const {
                 MediaAction.seek,
-                MediaAction.stop,
+                MediaAction.skipToPrevious,
+                MediaAction.skipToNext,
               },
             ),
           );
@@ -87,7 +91,6 @@ class MusicAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler 
         required String artist,
         String? artUri,
       }) async {
-    // Set media item
     mediaItem.add(
       MediaItem(
         id: url,
@@ -99,10 +102,8 @@ class MusicAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler 
       ),
     );
 
-    // Set audio source
     await _player.setSourceUrl(url);
 
-    // Get duration
     final duration = await _player.getDuration();
     if (duration != null) {
       mediaItem.add(mediaItem.value?.copyWith(duration: duration));
@@ -132,20 +133,20 @@ class MusicAudioHandler extends BaseAudioHandler with QueueHandler, SeekHandler 
 
   @override
   Future<void> skipToNext() async {
-    // Implement next song logic
-    await _player.seek(Duration.zero);
-    await _player.resume();
+    print('🎵 Notification: Skip to Next clicked');
+    // Gọi callback để thông báo cho UI
+    onNextCallback?.call();
   }
 
   @override
   Future<void> skipToPrevious() async {
-    // Implement previous song logic
-    await _player.seek(Duration.zero);
+    print('🎵 Notification: Skip to Previous clicked');
+    // Gọi callback để thông báo cho UI
+    onPreviousCallback?.call();
   }
 
   @override
   Future<void> onTaskRemoved() async {
-    // Stop when task is removed
     await stop();
   }
 

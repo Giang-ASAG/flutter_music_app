@@ -13,6 +13,10 @@ class AudioManager {
   String currentArtist = 'Gorillaz';
   String currentImage = 'https://images.unsplash.com/photo-1564769625905-50e93615e769?w=400';
 
+  // CALLBACK để thông báo cho UI
+  Function()? onSkipToNext;
+  Function()? onSkipToPrevious;
+
   Future<void> init(
       String url, {
         String? title,
@@ -36,6 +40,10 @@ class AudioManager {
         androidShowNotificationBadge: true,
       ),
     );
+
+    // Set callbacks cho handler
+    _audioHandler!.onNextCallback = onSkipToNext;
+    _audioHandler!.onPreviousCallback = onSkipToPrevious;
 
     await _audioHandler!.loadMedia(
       url,

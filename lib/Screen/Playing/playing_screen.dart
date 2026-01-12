@@ -1,9 +1,6 @@
-// lib/screens/playing_screen.dart
-
 import 'package:flutter/material.dart';
 import 'package:audio_service/audio_service.dart';
 import 'dart:async';
-
 import 'package:musicapp/Service/Background/audio_manager.dart';
 
 class PlayingScreen extends StatefulWidget {
@@ -14,6 +11,41 @@ class PlayingScreen extends StatefulWidget {
 }
 
 class _PlayingScreenState extends State<PlayingScreen> {
+  // 1. QUẢN LÝ DANH SÁCH NHẠC
+  int currentIndex = 0;
+  final List<Map<String, String>> playlist = [
+    {
+      'url': 'https://thantrieu.com/resources/music/1121429554.mp3',
+      'title': 'Feel Good Inc',
+      'artist': 'Gorillaz',
+      'image': 'https://thantrieu.com/resources/arts/1121429554.webp',
+    },
+    {
+      'url': 'https://thantrieu.com/resources/music/1130295694.mp3',
+      'title': 'SoundHelix Song 1',
+      'artist': 'SoundHelix',
+      'image': 'https://thantrieu.com/resources/arts/1130295694.webp',
+    },
+    {
+      'url': 'https://thantrieu.com/resources/music/1130295695.mp3',
+      'title': 'SoundHelix Song 2',
+      'artist': 'SoundHelix',
+      'image': 'https://thantrieu.com/resources/arts/1130295695.webp',
+    },
+    {
+      'url': 'https://thantrieu.com/resources/music/1130295696.mp3',
+      'title': 'SoundHelix Song 3',
+      'artist': 'SoundHelix',
+      'image': 'https://thantrieu.com/resources/arts/1130295696.webp',
+    },
+    {
+      'url': 'https://thantrieu.com/resources/music/1130295697.mp3',
+      'title': 'SoundHelix Song 8',
+      'artist': 'SoundHelix',
+      'image': 'https://thantrieu.com/resources/arts/1130295697.webp',
+    },
+  ];
+
   bool isPlaying = false;
   bool isShuffle = false;
   bool isRepeat = false;
@@ -28,71 +60,99 @@ class _PlayingScreenState extends State<PlayingScreen> {
   @override
   void initState() {
     super.initState();
-    _loadMusic();
+    _initAudioService();
   }
 
   @override
   void dispose() {
+    // Clean up callbacks
+    AudioManager().onSkipToNext = null;
+    AudioManager().onSkipToPrevious = null;
+
     _playbackSubscription?.cancel();
     _mediaItemSubscription?.cancel();
     super.dispose();
   }
 
-  Future<void> _loadMusic() async {
+  Future<void> _initAudioService() async {
+    // ĐĂNG KÝ CALLBACKS trước khi load bài hát
+    AudioManager().onSkipToNext = () {
+      print('✅ UI received: Skip to Next');
+      _nextSong();
+    };
+
+    AudioManager().onSkipToPrevious = () {
+      print('✅ UI received: Skip to Previous');
+      _previousSong();
+    };
+
+    await _loadCurrentSong();
+
+    final audioHandler = AudioManager().handler;
+    if (audioHandler != null) {
+      _playbackSubscription = audioHandler.playbackState.listen((state) {
+        if (mounted) {
+          setState(() {
+            isPlaying = state.playing;
+            currentPosition = state.position;
+            isAudioReady = state.processingState == AudioProcessingState.ready;
+          });
+
+          // TỰ ĐỘNG CHUYỂN BÀI KHI HẾT
+          if (state.processingState == AudioProcessingState.completed) {
+            isRepeat ? _loadCurrentSong() : _nextSong();
+          }
+        }
+      });
+
+      _mediaItemSubscription = audioHandler.mediaItem.listen((item) {
+        if (mounted && item != null) {
+          setState(() => totalDuration = item.duration ?? Duration.zero);
+        }
+      });
+    }
+  }
+
+  Future<void> _loadCurrentSong() async {
+    final song = playlist[currentIndex];
     try {
       await AudioManager().init(
-        'https://thantrieu.com/resources/music/1121429554.mp3',
-        title: 'Feel Good Inc',
-        artist: 'Gorillaz',
-        image: 'https://images.unsplash.com/photo-1564769625905-50e93615e769?w=400',
+        song['url']!,
+        title: song['title']!,
+        artist: song['artist']!,
+        image: song['image']!,
       );
-
-      final audioHandler = AudioManager().handler;
-
-      if (audioHandler != null) {
-        // Listen to playback state
-        _playbackSubscription = audioHandler.playbackState.listen((state) {
-          if (mounted) {
-            setState(() {
-              isPlaying = state.playing;
-              currentPosition = state.position;
-              isAudioReady = state.processingState == AudioProcessingState.ready;
-            });
-          }
-        });
-
-        // Listen to media item
-        _mediaItemSubscription = audioHandler.mediaItem.listen((item) {
-          if (mounted && item != null) {
-            setState(() {
-              totalDuration = item.duration ?? Duration.zero;
-            });
-          }
-        });
-      }
+      if (isAudioReady) await AudioManager().play();
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Không thể tải bài hát: $e'),
-            backgroundColor: Colors.redAccent,
-          ),
-        );
-      }
+      debugPrint("Error loading song: $e");
     }
+  }
+
+  void _nextSong() {
+    setState(() {
+      currentIndex = (currentIndex + 1) % playlist.length;
+    });
+    _loadCurrentSong();
+  }
+
+  void _previousSong() {
+    setState(() {
+      currentIndex = (currentIndex - 1 < 0)
+          ? playlist.length - 1
+          : currentIndex - 1;
+    });
+    _loadCurrentSong();
   }
 
   Future<void> _togglePlayPause() async {
-    if (isPlaying) {
-      await AudioManager().pause();
-    } else {
-      await AudioManager().play();
-    }
+    isPlaying ? await AudioManager().pause() : await AudioManager().play();
   }
 
+  // 3. GIAO DIỆN (UI)
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.of(context).size;
+    final currentSong = playlist[currentIndex];
 
     return Scaffold(
       backgroundColor: const Color(0xFF1A1A1A),
@@ -100,27 +160,28 @@ class _PlayingScreenState extends State<PlayingScreen> {
         child: SingleChildScrollView(
           child: ConstrainedBox(
             constraints: BoxConstraints(
-              minHeight: size.height -
-                  MediaQuery.of(context).padding.top -
-                  MediaQuery.of(context).padding.bottom,
+              minHeight: size.height - MediaQuery.of(context).padding.vertical,
             ),
             child: IntrinsicHeight(
               child: Column(
                 children: [
                   _buildHeader(),
-                  SizedBox(height: size.height * 0.01),
+                  const SizedBox(height: 10),
                   _buildTitle(),
                   SizedBox(height: size.height * 0.04),
-                  _buildAlbumArt(size),
+                  _buildAlbumArt(size, currentSong['image']!),
                   SizedBox(height: size.height * 0.03),
-                  _buildSongDetails(),
+                  _buildSongDetails(
+                    currentSong['title']!,
+                    currentSong['artist']!,
+                  ),
                   const Spacer(),
                   _buildProgressBar(),
-                  SizedBox(height: size.height * 0.02),
+                  const SizedBox(height: 20),
                   _buildControls(),
-                  SizedBox(height: size.height * 0.02),
+                  const SizedBox(height: 20),
                   _buildBottomActions(),
-                  SizedBox(height: size.height * 0.02),
+                  const SizedBox(height: 20),
                 ],
               ),
             ),
@@ -136,11 +197,17 @@ class _PlayingScreenState extends State<PlayingScreen> {
       child: Row(
         children: [
           IconButton(
-            icon: const Icon(Icons.keyboard_arrow_down, color: Colors.white, size: 30),
+            icon: const Icon(
+              Icons.keyboard_arrow_down,
+              color: Colors.white,
+              size: 30,
+            ),
             onPressed: () => Navigator.pop(context),
           ),
-          const SizedBox(width: 10),
-          const Text('Back', style: TextStyle(color: Colors.white, fontSize: 18)),
+          const Text(
+            'Back',
+            style: TextStyle(color: Colors.white, fontSize: 18),
+          ),
         ],
       ),
     );
@@ -154,12 +221,17 @@ class _PlayingScreenState extends State<PlayingScreen> {
         children: [
           const Text(
             'Now Playing',
-            style: TextStyle(fontSize: 28, fontWeight: FontWeight.bold, color: Colors.white),
+            style: TextStyle(
+              fontSize: 28,
+              fontWeight: FontWeight.bold,
+              color: Colors.white,
+            ),
           ),
           Row(
             children: [
-              IconButton(onPressed: () {}, icon: const Icon(Icons.notifications_outlined), color: Colors.white),
-              IconButton(onPressed: () {}, icon: const Icon(Icons.settings_outlined), color: Colors.white),
+              Icon(Icons.notifications_outlined, color: Colors.white),
+              const SizedBox(width: 15),
+              Icon(Icons.settings_outlined, color: Colors.white),
             ],
           ),
         ],
@@ -167,41 +239,49 @@ class _PlayingScreenState extends State<PlayingScreen> {
     );
   }
 
-  Widget _buildAlbumArt(Size size) {
-    final artSize = size.width * 0.7;
+  Widget _buildAlbumArt(Size size, String imageUrl) {
     return Container(
-      width: artSize,
-      height: artSize,
+      width: size.width * 0.7,
+      height: size.width * 0.7,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(20),
         boxShadow: [
-          BoxShadow(color: const Color(0xFFFF1744).withOpacity(0.3), blurRadius: 30, spreadRadius: 5),
+          BoxShadow(
+            color: const Color(0xFFFF1744).withOpacity(0.3),
+            blurRadius: 30,
+            spreadRadius: 5,
+          ),
         ],
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(20),
         child: Image.network(
-          AudioManager().currentImage,
+          imageUrl,
           fit: BoxFit.cover,
-          errorBuilder: (context, e, s) => Container(
-            decoration: BoxDecoration(color: Colors.grey.shade900, borderRadius: BorderRadius.circular(20)),
-            child: const Icon(Icons.music_note, size: 100, color: Color(0xFFFF1744)),
+          errorBuilder: (_, __, ___) => Container(
+            color: Colors.black,
+            child: Icon(Icons.music_note, size: 100, color: Color(0xFFFF1744)),
           ),
         ),
       ),
     );
   }
 
-  Widget _buildSongDetails() {
+  Widget _buildSongDetails(String title, String artist) {
     return Column(
       children: [
         Text(
-          AudioManager().currentArtist,
-          style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold, color: Colors.white),
+          title,
+          style: const TextStyle(
+            fontSize: 26,
+            fontWeight: FontWeight.bold,
+            color: Colors.white,
+          ),
+          textAlign: TextAlign.center,
         ),
         const SizedBox(height: 8),
         Text(
-          AudioManager().currentTitle,
+          artist,
           style: const TextStyle(fontSize: 16, color: Colors.white70),
         ),
       ],
@@ -211,7 +291,6 @@ class _PlayingScreenState extends State<PlayingScreen> {
   Widget _buildProgressBar() {
     double progress = currentPosition.inSeconds.toDouble();
     double total = totalDuration.inSeconds.toDouble();
-
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 30),
       child: Column(
@@ -219,28 +298,31 @@ class _PlayingScreenState extends State<PlayingScreen> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(_formatDuration(currentPosition), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+              Text(
+                _formatDuration(currentPosition),
+                style: const TextStyle(color: Colors.white70, fontSize: 12),
+              ),
               IconButton(
                 onPressed: () => setState(() => isFavorite = !isFavorite),
-                icon: Icon(isFavorite ? Icons.favorite : Icons.favorite_border, color: isFavorite ? const Color(0xFFFF1744) : Colors.white70),
+                icon: Icon(
+                  isFavorite ? Icons.favorite : Icons.favorite_border,
+                  color: isFavorite ? const Color(0xFFFF1744) : Colors.white70,
+                ),
               ),
-              Text(_formatDuration(totalDuration), style: const TextStyle(color: Colors.white70, fontSize: 12)),
+              Text(
+                _formatDuration(totalDuration),
+                style: const TextStyle(color: Colors.white70, fontSize: 12),
+              ),
             ],
           ),
-          SliderTheme(
-            data: const SliderThemeData(
-              trackHeight: 3,
-              thumbShape: RoundSliderThumbShape(enabledThumbRadius: 6),
-              overlayShape: RoundSliderOverlayShape(overlayRadius: 14),
-            ),
-            child: Slider(
-              value: progress.clamp(0.0, total > 0 ? total : 1.0),
-              min: 0,
-              max: total > 0 ? total : 1.0,
-              activeColor: const Color(0xFFFF1744),
-              inactiveColor: Colors.white24,
-              onChanged: isAudioReady ? (v) => AudioManager().seek(Duration(seconds: v.toInt())) : null,
-            ),
+          Slider(
+            value: progress.clamp(0.0, total > 0 ? total : 1.0),
+            max: total > 0 ? total : 1.0,
+            activeColor: const Color(0xFFFF1744),
+            inactiveColor: Colors.white24,
+            onChanged: isAudioReady
+                ? (v) => AudioManager().seek(Duration(seconds: v.toInt()))
+                : null,
           ),
         ],
       ),
@@ -248,62 +330,60 @@ class _PlayingScreenState extends State<PlayingScreen> {
   }
 
   Widget _buildControls() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 30),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-        children: [
-          IconButton(
-            onPressed: () => setState(() => isShuffle = !isShuffle),
-            icon: const Icon(Icons.shuffle),
-            color: isShuffle ? const Color(0xFFFF1744) : Colors.white70,
-            iconSize: 24,
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      children: [
+        IconButton(
+          icon: Icon(
+            Icons.shuffle,
+            color: isShuffle ? Color(0xFFFF1744) : Colors.white70,
           ),
-          IconButton(
-            onPressed: () => AudioManager().seek(Duration.zero),
-            icon: const Icon(Icons.skip_previous),
-            color: Colors.white,
-            iconSize: 36,
-          ),
-          GestureDetector(
-            onTap: isAudioReady ? _togglePlayPause : null,
-            child: Container(
-              width: 70,
-              height: 70,
-              decoration: const BoxDecoration(color: Color(0xFFFF1744), shape: BoxShape.circle),
-              child: !isAudioReady
-                  ? const Padding(
-                padding: EdgeInsets.all(20),
-                child: CircularProgressIndicator(color: Colors.white, strokeWidth: 3),
-              )
-                  : Icon(isPlaying ? Icons.pause : Icons.play_arrow, color: Colors.white, size: 36),
+          onPressed: () => setState(() => isShuffle = !isShuffle),
+        ),
+        IconButton(
+          icon: const Icon(Icons.skip_previous, size: 45, color: Colors.white),
+          onPressed: _previousSong,
+        ),
+        GestureDetector(
+          onTap: isAudioReady ? _togglePlayPause : null,
+          child: Container(
+            padding: const EdgeInsets.all(15),
+            decoration: const BoxDecoration(
+              color: Color(0xFFFF1744),
+              shape: BoxShape.circle,
             ),
+            child: !isAudioReady
+                ? const CircularProgressIndicator(color: Colors.white)
+                : Icon(
+                    isPlaying ? Icons.pause : Icons.play_arrow,
+                    size: 45,
+                    color: Colors.white,
+                  ),
           ),
-          IconButton(
-            onPressed: () => AudioManager().seek(Duration.zero),
-            icon: const Icon(Icons.skip_next),
-            color: Colors.white,
-            iconSize: 36,
+        ),
+        IconButton(
+          icon: const Icon(Icons.skip_next, size: 45, color: Colors.white),
+          onPressed: _nextSong,
+        ),
+        IconButton(
+          icon: Icon(
+            Icons.repeat,
+            color: isRepeat ? Color(0xFFFF1744) : Colors.white70,
           ),
-          IconButton(
-            onPressed: () => setState(() => isRepeat = !isRepeat),
-            icon: const Icon(Icons.repeat),
-            color: isRepeat ? const Color(0xFFFF1744) : Colors.white70,
-            iconSize: 24,
-          ),
-        ],
-      ),
+          onPressed: () => setState(() => isRepeat = !isRepeat),
+        ),
+      ],
     );
   }
 
   Widget _buildBottomActions() {
     return const Padding(
-      padding: EdgeInsets.symmetric(horizontal: 40),
+      padding: EdgeInsets.symmetric(horizontal: 50),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Icon(Icons.share_outlined, color: Colors.white70, size: 24),
-          Icon(Icons.playlist_play, color: Colors.white70, size: 28),
+          Icon(Icons.share_outlined, color: Colors.white70),
+          Icon(Icons.playlist_play, color: Colors.white70, size: 30),
         ],
       ),
     );
